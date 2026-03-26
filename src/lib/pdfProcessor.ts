@@ -77,18 +77,30 @@ export async function fetchProductNames(gtins: string[]): Promise<Record<string,
                     }
                     results[gtin] = name;
                 } else {
-                    // Strategy 3: Gemini Fallback (Last resort)
-                    console.warn(`All proxies failed for GTIN ${gtin}, falling back to Gemini...`);
-                    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || '' });
-                    const aiResponse = await ai.models.generateContent({
-                        model: "gemini-3-flash-preview",
-                        contents: `Find the official product name for GTIN: ${gtin}. Use Google Search to find it on Chestny Znak, GS1, or retail sites. Return ONLY the product name in Russian. If not found, return "Неизвестный товар".`,
-                        config: {
-                            tools: [{ googleSearch: {} }]
-                        }
-                    });
+                    // Strategy 3: OpenRouter Fallback (Last resort)
+                    console.warn(`All proxies failed for GTIN ${gtin}, falling back to OpenRouter...`);
                     
-                    const text = aiResponse.text?.trim();
+                    const openRouterResponse = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+                        method: "POST",
+                        headers: {
+                            "Authorization": `Bearer ${process.env.OPENROUTER_API_KEY}`,
+                            "Content-Type": "application/json",
+                            "HTTP-Referer": window.location.origin,
+                            "X-Title": "GTIN Product Name Finder"
+                        },
+                        body: JSON.stringify({
+                            "model": "stepfun/step-1.5-flash:free",
+                            "messages": [
+                                {
+                                    "role": "user",
+                                    "content": `Find the official product name for GTIN: ${gtin}. Return ONLY the product name in Russian. If not found, return "Неизвестный товар".`
+                                }
+                            ]
+                        })
+                    });
+
+                    const data = await openRouterResponse.json();
+                    const text = data.choices?.[0]?.message?.content?.trim();
                     results[gtin] = text || (lastStatus > 0 ? `Ошибка ЧЗ: ${lastStatus}` : 'Ошибка сети');
                 }
             } catch (error) {
